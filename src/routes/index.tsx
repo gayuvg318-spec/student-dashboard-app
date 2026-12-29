@@ -1,11 +1,11 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDownAZ, ArrowRight, BookOpen, Check, ChevronRight, GraduationCap, Grid2X2, HelpCircle, List, Mail, Plus, Search, Sparkles, Trash2, Users, UserPlus, X, RefreshCw, Globe, Building2 } from 'lucide-react';
+import { ArrowDownAZ, ArrowRight, BookOpen, Check, ChevronRight, GraduationCap, Grid2X2, HelpCircle, List, Mail, Plus, Search, Sparkles, Trash2, Users, UserPlus, X, RefreshCw, Globe, Building2, Pencil } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
-import { studentsQuery, filterStudents, newStudentSchema, createStudent, initials, type Student } from '@/lib/students';
+import { studentsQuery, filterStudents, newStudentSchema, updateStudentSchema, createStudent, updateStudent, deleteStudent, initials, type Student } from '@/lib/students';
 
 export const Route = createFileRoute('/')({
   validateSearch: z.object({ q: z.string().optional(), view: z.string().optional(), source: z.string().optional(), sort: z.string().optional() }),
@@ -33,66 +33,101 @@ function Navbar({ count, onHelp }: { count: number; onHelp: () => void }) {
     <div className="sidebar-bottom"><button className="help-button" onClick={onHelp}><HelpCircle size={18}/>Help & information<ArrowRight size={15}/></button><div className="workspace-profile"><span className="profile-avatar">SH</span><div><strong>Student workspace</strong><small>Your community, connected</small></div></div></div>
   </aside>;
 }
-function StudentCard({ student, list, onDelete, onDetails }: { student: Student; list: boolean; onDelete: (s: Student) => void; onDetails: (s: Student) => void }) {
+function StudentCard({ student, list, onDelete, onEdit, onDetails }: { student: Student; list: boolean; onDelete: (s: Student) => void; onEdit: (s: Student) => void; onDetails: (s: Student) => void }) {
   const tone = ['mint','lavender','peach','blue'][student.name.charCodeAt(0) % 4] ?? 'mint';
   return <article className={`student-card ${list ? 'list-card' : ''}`}>
     <div className="card-heading"><span className={`student-avatar avatar-${tone}`}>{initials(student.name)}</span><span className={`source-badge ${student.source === 'local' ? 'added' : ''}`}><span/>{student.source === 'local' ? 'Added' : 'API student'}</span><button className="delete-button" aria-label={`Delete ${student.name}`} onClick={() => onDelete(student)}><Trash2 size={16}/></button></div>
-    <div className="student-identity"><h3>{student.name}</h3><p>Student profile</p></div>
-    <div className="student-contact"><p><Mail size={14}/><span title={student.email}>{student.email.toLowerCase()}</span></p><p><Building2 size={14}/><span>{student.department}</span></p></div>
-    <div className="card-footer"><span>STUDENT PROFILE</span><button onClick={() => onDetails(student)} aria-label={`View profile for ${student.name}`}>View profile<ArrowRight size={14}/></button></div>
+    <div className="student-identity"><h3>{student.name}</h3><p>Student ID: {student.id}</p></div>
+    <div className="student-contact"><p><Mail size={14}/><span title={student.email}>{student.email.toLowerCase()}</span></p><p><Building2 size={14}/><span>{student.department}</span></p><p><GraduationCap size={14}/><span>Year {student.year}</span></p></div>
+    <div className="card-footer"><span>STUDENT PROFILE</span><div><button onClick={() => onEdit(student)} aria-label={`Edit ${student.name}`}><Pencil size={14}/>Edit</button><button onClick={() => onDetails(student)} aria-label={`View profile for ${student.name}`}>View profile<ArrowRight size={14}/></button></div></div>
   </article>;
 }
 function Footer() { return <footer className="page-footer"><span>© {new Date().getFullYear()} Student Hub. A place for every student.</span><span>Made for a more connected community <span className="footer-dot"/></span></footer>; }
 function Dashboard() {
   const { data, refetch, isFetching } = useSuspenseQuery(studentsQuery);
+  const queryClient = useQueryClient();
   const search = Route.useSearch(); const navigate = Route.useNavigate();
-  const [added, setAdded] = useState<Student[]>([]); const [deleted, setDeleted] = useState<number[]>([]);
+  const [addedIds, setAddedIds] = useState<number[]>([]);
   const [addOpen, setAddOpen] = useState(false); const [helpOpen, setHelpOpen] = useState(false);
-  const [deleting, setDeleting] = useState<Student | null>(null); const [detail, setDetail] = useState<Student | null>(null);
-  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [department, setDepartment] = useState('');
-  const [errors, setErrors] = useState<{ name?: string; email?: string; department?: string }>({});
-  const [addError, setAddError] = useState(''); const [isAdding, setIsAdding] = useState(false);
+  const [deleting, setDeleting] = useState<Student | null>(null); const [detail, setDetail] = useState<Student | null>(null); const [editing, setEditing] = useState<Student | null>(null);
+  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [department, setDepartment] = useState(''); const [year, setYear] = useState('1');
+  const [errors, setErrors] = useState<{ name?: string; email?: string; department?: string; year?: string }>({});
+  const [formError, setFormError] = useState(''); const [deleteError, setDeleteError] = useState('');
+  const [isSaving, setIsSaving] = useState(false); const [isDeleting, setIsDeleting] = useState(false);
   const [notice, setNotice] = useState(''); const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const students = [...data.students, ...added].filter(s => !deleted.includes(s.id));
+  const students = data.students.map(student => addedIds.includes(student.id) ? { ...student, source: 'local' as const } : student);
   const view = search.view === 'list' ? 'list' : 'grid'; const source = search.source === 'local' ? 'local' : 'all'; const sort = search.sort === 'za' ? 'za' : 'az'; const q = (search.q ?? '').slice(0,200);
   const visible = filterStudents(students, q, source, sort);
   function update(fields: { q?: string; view?: string; source?: string; sort?: string }) { void navigate({ to: '.', search: prev => ({ ...prev, ...fields }), replace: true, resetScroll: false }); }
+  function openAddForm() {
+    setEditing(null); setName(''); setEmail(''); setDepartment(''); setYear('1');
+    setErrors({}); setFormError(''); setAddOpen(true);
+  }
+  function openEditForm(student: Student) {
+    setEditing(student); setName(student.name); setEmail(student.email); setDepartment(student.department); setYear(String(student.year));
+    setErrors({}); setFormError(''); setAddOpen(true);
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = newStudentSchema.safeParse({ name, email, department });
+    const result = (editing ? updateStudentSchema : newStudentSchema).safeParse({ name, email, department, year });
     if (!result.success) {
       const fields = result.error.flatten().fieldErrors;
       setErrors({
         ...(fields.name?.[0] ? { name: fields.name[0] } : {}),
         ...(fields.email?.[0] ? { email: fields.email[0] } : {}),
         ...(fields.department?.[0] ? { department: fields.department[0] } : {}),
+        ...(fields.year?.[0] ? { year: fields.year[0] } : {}),
       });
       return;
     }
 
     setErrors({});
-    setAddError('');
-    setIsAdding(true);
+    setFormError('');
+    setIsSaving(true);
     try {
-      const student = await createStudent(result.data);
-      setAdded(prev => [...prev, student]);
+      const saved = editing
+        ? await updateStudent(editing.id, result.data)
+        : await createStudent(result.data);
+      const student = editing ? { ...saved, source: editing.source } : saved;
+      queryClient.setQueryData(studentsQuery.queryKey, current => current
+        ? { ...current, error: null, students: editing
+          ? current.students.map(existing => existing.id === student.id ? student : existing)
+          : [...current.students, student] }
+        : current);
+      if (!editing) setAddedIds(prev => [...prev, student.id]);
       setAddOpen(false);
-      setName('');
-      setEmail('');
-      setDepartment('');
+      setName(''); setEmail(''); setDepartment(''); setYear('1');
       update({ q: '', source: 'all' });
-      setNotice(`${student.name} was added to your students.`);
+      setNotice(editing ? `${student.name} was updated.` : `${student.name} was added to your students.`);
     } catch (error) {
-      setAddError(error instanceof Error ? error.message : 'We couldn’t add this student. Please try again.');
+      setFormError(error instanceof Error ? error.message : 'We couldn’t save this student. Please try again.');
     } finally {
-      setIsAdding(false);
+      setIsSaving(false);
+    }
+  }
+  async function confirmDelete() {
+    if (!deleting || isDeleting) return;
+    setDeleteError('');
+    setIsDeleting(true);
+    try {
+      await deleteStudent(deleting.id);
+      queryClient.setQueryData(studentsQuery.queryKey, current => current
+        ? { ...current, error: null, students: current.students.filter(student => student.id !== deleting.id) }
+        : current);
+      setAddedIds(prev => prev.filter(id => id !== deleting.id));
+      setNotice(`${deleting.name} was deleted.`);
+      setDeleting(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'We couldn’t delete this student. Please try again.');
+    } finally {
+      setIsDeleting(false);
     }
   }
   return <div className="app-shell" id="top"><Navbar count={students.length} onHelp={() => setHelpOpen(true)}/><div className="main-shell">
     <header className="topbar"><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14}/><strong>Students</strong></div><div className="topbar-right"><span className="live-label"><span/>Student workspace</span><span className="topbar-divider"/><span className="top-avatar">SH</span></div></header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY, CONNECTED</div><h1>Students<span className="heading-dot">.</span></h1><p>A little organization. A lot of potential.</p></div><button className="primary-button" onClick={() => {setErrors({});setAddOpen(true);}} disabled={!ready} data-testid={ready ? 'add-student-ready' : 'add-student-loading'}><Plus size={18}/>Add student</button></div>
+      <div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY, CONNECTED</div><h1>Students<span className="heading-dot">.</span></h1><p>A little organization. A lot of potential.</p></div><button className="primary-button" onClick={openAddForm} disabled={!ready} data-testid={ready ? 'add-student-ready' : 'add-student-loading'}><Plus size={18}/>Add student</button></div>
       <section className="welcome-banner" aria-label="Welcome"><div className="welcome-copy"><span className="welcome-label"><span/>A PLACE FOR EVERY STUDENT</span><h2>Great things start<br/>with great people.</h2><p>Keep your student community close.<br/>Find, connect, and help them thrive — all in one place.</p></div><div className="banner-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span className="art-spark spark-one">✧</span><span className="art-spark spark-two">✧</span><div className="art-card art-card-back"><div className="art-person"><Users size={27}/></div><span/><span/></div><div className="art-card art-card-front"><span className="art-cap"><GraduationCap size={57} strokeWidth={1.4}/></span><div className="art-card-line"/><div className="art-card-line short"/><span className="art-check"><Check size={17}/></span></div><div className="art-caption"><span/>Growing, together.</div></div></section>
       <section className="stats-grid" aria-label="Student statistics">
         <div className="stat-card"><span className="stat-icon mint"><Users size={21}/></span><div><span>Total students</span><strong>{students.length}<small>In your community</small></strong></div></div>
@@ -105,13 +140,50 @@ function Dashboard() {
         {notice && <div role="status" className="notice"><Check size={16}/>{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></button></div>}
         {data.error && <div role="alert" className="api-error"><p>{data.error}</p><button className="secondary-button" disabled={isFetching} onClick={()=>void refetch()}><RefreshCw size={15}/>{isFetching?'Loading...':'Try again'}</button></div>}
         <div className="results-summary"><span>Showing <strong>{visible.length}</strong> of <strong>{students.length}</strong> students</span><span><span className="tiny-dot"/>A community full of potential</span></div>
-        {visible.length ? <div className={`student-grid ${view==='list'?'student-list':''}`} data-testid="student-directory">{visible.map(student=><StudentCard key={student.id} student={student} list={view==='list'} onDelete={setDeleting} onDetails={setDetail}/>)}</div> : !data.error && <div className="empty-state"><Search size={32}/><h3>{q ? 'No students found' : 'Your next great connection starts here'}</h3><p>{q ? 'Try a different name, email, or department.' : 'Add a student to start growing your community.'}</p><button className="secondary-button" onClick={()=>q?update({q:''}):setAddOpen(true)}>{q?'Clear search':'Add your first student'}</button></div>}
+        {visible.length ? <div className={`student-grid ${view==='list'?'student-list':''}`} data-testid="student-directory">{visible.map(student=><StudentCard key={student.id} student={student} list={view==='list'} onDelete={student=>{setDeleteError('');setDeleting(student);}} onEdit={openEditForm} onDetails={setDetail}/>)}</div> : !data.error && <div className="empty-state"><Search size={32}/><h3>{q ? 'No students found' : 'Your next great connection starts here'}</h3><p>{q ? 'Try a different name, email, or department.' : 'Add a student to start growing your community.'}</p><button className="secondary-button" onClick={()=>q?update({q:''}):openAddForm()}>{q?'Clear search':'Add your first student'}</button></div>}
         <div className="directory-bottom"><span>People, not just profiles.</span><span><BookOpen size={14}/>Every student has a story.</span></div>
       </section><Footer/>
     </main>
-    <Dialog open={addOpen} onOpenChange={open=>{setAddOpen(open);if(open)setAddError('');}}><DialogContent className="hub-dialog"><DialogHeader><span className="dialog-icon"><UserPlus size={24}/></span><DialogTitle>Add a student</DialogTitle><DialogDescription>A new face. A world of possibilities. Add them to your community.</DialogDescription></DialogHeader><form onSubmit={submit} noValidate><label htmlFor="student-name">Full name <span>*</span></label><input id="student-name" autoComplete="name" placeholder="e.g. Alex Morgan" value={name} maxLength={100} onChange={e=>setName(e.target.value)} aria-invalid={!!errors.name} aria-describedby={errors.name?'name-error':undefined}/>{errors.name && <p className="field-error" id="name-error">{errors.name}</p>}<label htmlFor="student-email">Email address <span>*</span></label><input id="student-email" type="email" autoComplete="email" placeholder="alex@example.com" value={email} maxLength={255} onChange={e=>setEmail(e.target.value)} aria-invalid={!!errors.email} aria-describedby={errors.email?'email-error':undefined}/>{errors.email && <p className="field-error" id="email-error">{errors.email}</p>}<label htmlFor="student-department">Department <span>*</span></label><input id="student-department" autoComplete="organization-title" placeholder="e.g. Computer Science" value={department} maxLength={100} onChange={e=>setDepartment(e.target.value)} aria-invalid={!!errors.department} aria-describedby={errors.department?'department-error':undefined}/>{errors.department && <p className="field-error" id="department-error">{errors.department}</p>}{addError && <p className="field-error" role="alert">{addError}</p>}<p className="form-note">Students are saved by your local student API.</p><div className="dialog-actions"><button className="secondary-button" type="button" onClick={()=>setAddOpen(false)} disabled={isAdding}>Cancel</button><button className="primary-button" type="submit" disabled={isAdding}>{isAdding?<RefreshCw size={16} className="animate-spin"/>:<Plus size={16}/>} {isAdding?'Adding...':'Add student'}</button></div></form></DialogContent></Dialog>
-    <Dialog open={!!deleting} onOpenChange={open=>!open&&setDeleting(null)}><DialogContent className="hub-dialog"><DialogHeader><DialogTitle>Remove this student?</DialogTitle><DialogDescription>{deleting?.name} will be removed from this session’s directory. The original API record won’t be changed.</DialogDescription></DialogHeader><div className="dialog-actions"><button className="secondary-button" onClick={()=>setDeleting(null)}>Keep student</button><button className="danger-button" onClick={()=>{if(deleting){setDeleted(prev=>[...prev,deleting.id]);setNotice(`${deleting.name} was removed from your students.`);setDeleting(null);}}}>Remove student</button></div></DialogContent></Dialog>
-    <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="hub-dialog"><DialogHeader><span className="student-avatar avatar-mint">{initials(detail?.name ?? '')}</span><DialogTitle>{detail?.name}</DialogTitle><DialogDescription>{detail?.source==='api'?'Student information from your local student API.':'Added to your community this session.'}</DialogDescription></DialogHeader><div className="profile-details"><p><Mail size={18}/><span><small>Email address</small>{detail?.email}</span></p><p><Building2 size={18}/><span><small>Department</small>{detail?.department}</span></p></div></DialogContent></Dialog>
+    <Dialog open={addOpen} onOpenChange={open=>{if(!isSaving){setAddOpen(open);if(open)setFormError('');}}}>
+      <DialogContent className="hub-dialog">
+        <DialogHeader>
+          <span className="dialog-icon"><UserPlus size={24}/></span>
+          <DialogTitle>{editing ? 'Edit student' : 'Add a student'}</DialogTitle>
+          <DialogDescription>{editing ? 'Update this student’s details.' : 'A new face. A world of possibilities. Add them to your community.'}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <label htmlFor="student-name">Full name <span>*</span></label>
+          <input id="student-name" autoComplete="name" placeholder="e.g. Alex Morgan" value={name} maxLength={100} onChange={e=>setName(e.target.value)} aria-invalid={!!errors.name} aria-describedby={errors.name?'name-error':undefined}/>
+          {errors.name && <p className="field-error" id="name-error">{errors.name}</p>}
+          <label htmlFor="student-email">Email address <span>*</span></label>
+          <input id="student-email" type="email" autoComplete="email" placeholder="alex@example.com" value={email} maxLength={255} onChange={e=>setEmail(e.target.value)} aria-invalid={!!errors.email} aria-describedby={errors.email?'email-error':undefined}/>
+          {errors.email && <p className="field-error" id="email-error">{errors.email}</p>}
+          <label htmlFor="student-department">Department <span>*</span></label>
+          <input id="student-department" autoComplete="organization-title" placeholder="e.g. Computer Science" value={department} maxLength={100} onChange={e=>setDepartment(e.target.value)} aria-invalid={!!errors.department} aria-describedby={errors.department?'department-error':undefined}/>
+          {errors.department && <p className="field-error" id="department-error">{errors.department}</p>}
+          <label htmlFor="student-year">Year <span>*</span></label>
+          <input id="student-year" type="number" min={1} max={editing ? undefined : 4} step={1} value={year} onChange={e=>setYear(e.target.value)} aria-invalid={!!errors.year} aria-describedby={errors.year?'year-error':undefined}/>
+          {errors.year && <p className="field-error" id="year-error">{errors.year}</p>}
+          {formError && <p className="field-error" role="alert">{formError}</p>}
+          <p className="form-note">{editing ? 'Enter a positive whole-number year.' : 'Enter a year from 1 to 4.'} Student records are saved by your local API.</p>
+          <div className="dialog-actions">
+            <button className="secondary-button" type="button" onClick={()=>setAddOpen(false)} disabled={isSaving}>Cancel</button>
+            <button className="primary-button" type="submit" disabled={isSaving}>{isSaving?<RefreshCw size={16} className="animate-spin"/>:editing?<Pencil size={16}/>:<Plus size={16}/>} {isSaving?'Saving...':editing?'Save changes':'Add student'}</button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={!!deleting} onOpenChange={open=>{if(!open&&!isDeleting){setDeleting(null);setDeleteError('');}}}>
+      <DialogContent className="hub-dialog">
+        <DialogHeader><DialogTitle>Delete this student?</DialogTitle><DialogDescription>{deleting?.name} will be permanently removed from the student database.</DialogDescription></DialogHeader>
+        {deleteError && <p className="field-error" role="alert">{deleteError}</p>}
+        <div className="dialog-actions">
+          <button className="secondary-button" onClick={()=>{setDeleting(null);setDeleteError('');}} disabled={isDeleting}>Cancel</button>
+          <button className="danger-button" onClick={()=>void confirmDelete()} disabled={isDeleting}>{isDeleting?'Deleting...':'Delete student'}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="hub-dialog"><DialogHeader><span className="student-avatar avatar-mint">{initials(detail?.name ?? '')}</span><DialogTitle>{detail?.name}</DialogTitle><DialogDescription>{detail?.source==='api'?'Student information from your local student API.':'Added to your community this session.'}</DialogDescription></DialogHeader><div className="profile-details"><p><Users size={18}/><span><small>Student ID</small>{detail?.id}</span></p><p><Mail size={18}/><span><small>Email address</small>{detail?.email}</span></p><p><Building2 size={18}/><span><small>Department</small>{detail?.department}</span></p><p><GraduationCap size={18}/><span><small>Year</small>{detail?.year}</span></p></div></DialogContent></Dialog>
     <Dialog open={helpOpen} onOpenChange={setHelpOpen}><DialogContent className="hub-dialog"><DialogHeader><DialogTitle>A little help from Student Hub</DialogTitle><DialogDescription>Your directory, made simple.</DialogDescription></DialogHeader><div className="help-content"><p><strong>Find your people.</strong> Search by name, email, or department. Switch between grid and list views, or sort by name.</p><p><strong>Grow your community.</strong> Add a student with their name, email, and department. Open any profile to see more details.</p><p><strong>Your student API.</strong> Student records are loaded from and added to your local Express backend.</p></div></DialogContent></Dialog>
   </div></div>;
 }
