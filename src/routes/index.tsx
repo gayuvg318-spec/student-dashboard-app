@@ -1,0 +1,90 @@
+import { createFileRoute, useRouter } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { z } from 'zod';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowDownAZ, ArrowRight, BookOpen, Check, ChevronRight, GraduationCap, Grid2X2, HelpCircle, List, Mail, MapPin, Plus, Search, Sparkles, Trash2, Users, UserPlus, X, RefreshCw, Globe, Phone, Building2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { studentsQuery, filterStudents, newStudentSchema, initials, type Student } from '@/lib/students';
+
+export const Route = createFileRoute('/')({
+  validateSearch: z.object({ q: z.string().optional(), view: z.string().optional(), source: z.string().optional(), sort: z.string().optional() }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(studentsQuery),
+  pendingComponent: () => <div className="loading-screen"><GraduationCap size={36}/><p>Loading...</p></div>,
+  errorComponent: () => <div className="loading-screen"><h1>We couldn’t load the dashboard.</h1><button className="primary-button" onClick={() => window.location.reload()}>Try again</button></div>,
+  notFoundComponent: () => <div className="loading-screen">Page not found.</div>,
+  head: () => ({ meta: [
+    { title: 'Student Hub · Student directory' },
+    { name: 'description', content: 'A little organization. A lot of potential. Find and manage your student community in Student Hub.' },
+    { property: 'og:title', content: 'Student Hub · Student directory' },
+    { property: 'og:description', content: 'Find and manage your student community in one thoughtfully organized space.' },
+    { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' },
+  ] }),
+  component: Dashboard,
+});
+
+function Navbar({ count, onHelp }: { count: number; onHelp: () => void }) {
+  return <aside className="sidebar">
+    <a className="brand" href="#top"><span className="brand-mark"><GraduationCap size={25}/></span><span>Student<span className="brand-light">Hub</span><span className="brand-dot">.</span></span></a>
+    <div className="workspace-box"><span className="workspace-icon"><BookOpen size={18}/></span><div><strong>My workspace</strong><small>Student management</small></div><span className="workspace-status"/></div>
+    <span className="nav-caption">WORKSPACE</span>
+    <nav aria-label="Main navigation"><a className="nav-item active" href="#directory"><Users size={19}/><span>Students</span><span className="nav-count">{count}</span></a></nav>
+    <div className="sidebar-note"><div className="note-icon"><Sparkles size={20}/></div><h3>A space to grow.</h3><p>Less time organizing.<br/>More time making a difference.</p><span className="note-line"/></div>
+    <div className="sidebar-bottom"><button className="help-button" onClick={onHelp}><HelpCircle size={18}/>Help & information<ArrowRight size={15}/></button><div className="workspace-profile"><span className="profile-avatar">SH</span><div><strong>Student workspace</strong><small>Your community, connected</small></div></div></div>
+  </aside>;
+}
+function StudentCard({ student, list, onDelete, onDetails }: { student: Student; list: boolean; onDelete: (s: Student) => void; onDetails: (s: Student) => void }) {
+  const tone = ['mint','lavender','peach','blue'][student.name.charCodeAt(0) % 4] ?? 'mint';
+  return <article className={`student-card ${list ? 'list-card' : ''}`}>
+    <div className="card-heading"><span className={`student-avatar avatar-${tone}`}>{initials(student.name)}</span><span className={`source-badge ${student.source === 'local' ? 'added' : ''}`}><span/>{student.source === 'local' ? 'Added' : 'API student'}</span><button className="delete-button" aria-label={`Delete ${student.name}`} onClick={() => onDelete(student)}><Trash2 size={16}/></button></div>
+    <div className="student-identity"><h3>{student.name}</h3><p>{student.username ? `@${student.username.toLowerCase()}` : 'New to your community'}</p></div>
+    <div className="student-contact"><p><Mail size={14}/><span title={student.email}>{student.email.toLowerCase()}</span></p><p><MapPin size={14}/><span>{student.city || 'Location not provided'}</span></p></div>
+    <div className="card-footer"><span>STUDENT PROFILE</span><button onClick={() => onDetails(student)} aria-label={`View profile for ${student.name}`}>View profile<ArrowRight size={14}/></button></div>
+  </article>;
+}
+function Footer() { return <footer className="page-footer"><span>© {new Date().getFullYear()} Student Hub. A place for every student.</span><span>Made for a more connected community <span className="footer-dot"/></span></footer>; }
+function Dashboard() {
+  const { data, refetch, isFetching } = useSuspenseQuery(studentsQuery);
+  const search = Route.useSearch(); const navigate = Route.useNavigate();
+  const [added, setAdded] = useState<Student[]>([]); const [deleted, setDeleted] = useState<string[]>([]);
+  const [addOpen, setAddOpen] = useState(false); const [helpOpen, setHelpOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Student | null>(null); const [detail, setDetail] = useState<Student | null>(null);
+  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [notice, setNotice] = useState(''); const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const students = [...data.students, ...added].filter(s => !deleted.includes(s.id));
+  const view = search.view === 'list' ? 'list' : 'grid'; const source = search.source === 'local' ? 'local' : 'all'; const sort = search.sort === 'za' ? 'za' : 'az'; const q = (search.q ?? '').slice(0,200);
+  const visible = filterStudents(students, q, source, sort);
+  function update(fields: { q?: string; view?: string; source?: string; sort?: string }) { void navigate({ to: '.', search: prev => ({ ...prev, ...fields }), replace: true, resetScroll: false }); }
+  function submit(event: FormEvent) {
+    event.preventDefault(); const result = newStudentSchema.safeParse({name,email});
+    if (!result.success) { const fields = result.error.flatten().fieldErrors; setErrors({ ...(fields.name?.[0] ? { name: fields.name[0] } : {}), ...(fields.email?.[0] ? { email: fields.email[0] } : {}) }); return; }
+    setAdded(prev => [...prev, { ...result.data, id: crypto.randomUUID(), username: '', phone: '', city: '', company: '', source: 'local' }]);
+    setAddOpen(false); setName(''); setEmail(''); setErrors({}); update({ q: '', source: 'all' }); setNotice(`${result.data.name} was added to your students.`);
+  }
+  return <div className="app-shell" id="top"><Navbar count={students.length} onHelp={() => setHelpOpen(true)}/><div className="main-shell">
+    <header className="topbar"><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14}/><strong>Students</strong></div><div className="topbar-right"><span className="live-label"><span/>Student workspace</span><span className="topbar-divider"/><span className="top-avatar">SH</span></div></header>
+    <main className="main-content">
+      <div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY, CONNECTED</div><h1>Students<span className="heading-dot">.</span></h1><p>A little organization. A lot of potential.</p></div><button className="primary-button" onClick={() => {setErrors({});setAddOpen(true);}} disabled={!ready} data-testid={ready ? 'add-student-ready' : 'add-student-loading'}><Plus size={18}/>Add student</button></div>
+      <section className="welcome-banner" aria-label="Welcome"><div className="welcome-copy"><span className="welcome-label"><span/>A PLACE FOR EVERY STUDENT</span><h2>Great things start<br/>with great people.</h2><p>Keep your student community close.<br/>Find, connect, and help them thrive — all in one place.</p></div><div className="banner-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span className="art-spark spark-one">✧</span><span className="art-spark spark-two">✧</span><div className="art-card art-card-back"><div className="art-person"><Users size={27}/></div><span/><span/></div><div className="art-card art-card-front"><span className="art-cap"><GraduationCap size={57} strokeWidth={1.4}/></span><div className="art-card-line"/><div className="art-card-line short"/><span className="art-check"><Check size={17}/></span></div><div className="art-caption"><span/>Growing, together.</div></div></section>
+      <section className="stats-grid" aria-label="Student statistics">
+        <div className="stat-card"><span className="stat-icon mint"><Users size={21}/></span><div><span>Total students</span><strong>{students.length}<small>In your community</small></strong></div></div>
+        <div className="stat-card"><span className="stat-icon lavender"><Globe size={21}/></span><div><span>API students</span><strong>{students.filter(s=>s.source==='api').length}<small>From JSONPlaceholder</small></strong></div><span className="stat-tag">Connected</span></div>
+        <div className="stat-card"><span className="stat-icon peach"><UserPlus size={21}/></span><div><span>Added this session</span><strong>{students.filter(s=>s.source==='local').length}<small>New faces, new potential</small></strong></div></div>
+      </section>
+      <section className="directory" id="directory"><div className="directory-heading"><div><h2>Student directory <span>{students.length}</span></h2><p>All your students. One thoughtfully organized space.</p></div><span className="directory-note"><span/>Your community at a glance</span></div>
+        <div className="directory-tabs"><button className={source==='all'?'selected':''} onClick={()=>update({source:'all'})}>All students <span>{students.length}</span></button><button className={source==='local'?'selected':''} onClick={()=>update({source:'local'})}>Added this session <span>{students.filter(s=>s.source==='local').length}</span></button></div>
+        <div className="toolbar"><div className="search-field"><Search size={18}/><input aria-label="Search students" placeholder="Search by name, email, or location..." value={q} maxLength={200} onChange={e=>update({q:e.target.value})}/>{q && <button aria-label="Clear search" onClick={()=>update({q:''})}><X size={15}/></button>}<span className="search-hint">Search</span></div><div className="toolbar-right"><div className="sort-control"><ArrowDownAZ size={17}/><Select value={sort} onValueChange={v=>update({sort:v})}><SelectTrigger aria-label="Sort students"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="az">Name: A–Z</SelectItem><SelectItem value="za">Name: Z–A</SelectItem></SelectContent></Select></div><div className="view-toggle" aria-label="Directory layout"><button aria-label="Grid view" aria-pressed={view==='grid'} className={view==='grid'?'selected':''} onClick={()=>update({view:'grid'})}><Grid2X2 size={17}/></button><button aria-label="List view" aria-pressed={view==='list'} className={view==='list'?'selected':''} onClick={()=>update({view:'list'})}><List size={19}/></button></div></div></div>
+        {notice && <div role="status" className="notice"><Check size={16}/>{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></button></div>}
+        {data.error && <div role="alert" className="api-error"><p>{data.error}</p><button className="secondary-button" disabled={isFetching} onClick={()=>void refetch()}><RefreshCw size={15}/>{isFetching?'Loading...':'Try again'}</button></div>}
+        <div className="results-summary"><span>Showing <strong>{visible.length}</strong> of <strong>{students.length}</strong> students</span><span><span className="tiny-dot"/>A community full of potential</span></div>
+        {visible.length ? <div className={`student-grid ${view==='list'?'student-list':''}`} data-testid="student-directory">{visible.map(student=><StudentCard key={student.id} student={student} list={view==='list'} onDelete={setDeleting} onDetails={setDetail}/>)}</div> : !data.error && <div className="empty-state"><Search size={32}/><h3>{q ? 'No students found' : 'Your next great connection starts here'}</h3><p>{q ? 'Try a different name, email, or location.' : 'Add a student to start growing your community.'}</p><button className="secondary-button" onClick={()=>q?update({q:''}):setAddOpen(true)}>{q?'Clear search':'Add your first student'}</button></div>}
+        <div className="directory-bottom"><span>People, not just profiles.</span><span><BookOpen size={14}/>Every student has a story.</span></div>
+      </section><Footer/>
+    </main>
+    <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent className="hub-dialog"><DialogHeader><span className="dialog-icon"><UserPlus size={24}/></span><DialogTitle>Add a student</DialogTitle><DialogDescription>A new face. A world of possibilities. Add them to your community.</DialogDescription></DialogHeader><form onSubmit={submit} noValidate><label htmlFor="student-name">Full name <span>*</span></label><input id="student-name" autoComplete="name" placeholder="e.g. Alex Morgan" value={name} maxLength={100} onChange={e=>setName(e.target.value)} aria-invalid={!!errors.name} aria-describedby={errors.name?'name-error':undefined}/>{errors.name && <p className="field-error" id="name-error">{errors.name}</p>}<label htmlFor="student-email">Email address <span>*</span></label><input id="student-email" type="email" autoComplete="email" placeholder="alex@example.com" value={email} maxLength={255} onChange={e=>setEmail(e.target.value)} aria-invalid={!!errors.email} aria-describedby={errors.email?'email-error':undefined}/>{errors.email && <p className="field-error" id="email-error">{errors.email}</p>}<p className="form-note">Students added here stay for this session only. Reloading resets the directory.</p><div className="dialog-actions"><button className="secondary-button" type="button" onClick={()=>setAddOpen(false)}>Cancel</button><button className="primary-button" type="submit"><Plus size={16}/>Add student</button></div></form></DialogContent></Dialog>
+    <Dialog open={!!deleting} onOpenChange={open=>!open&&setDeleting(null)}><DialogContent className="hub-dialog"><DialogHeader><DialogTitle>Remove this student?</DialogTitle><DialogDescription>{deleting?.name} will be removed from this session’s directory. The original API record won’t be changed.</DialogDescription></DialogHeader><div className="dialog-actions"><button className="secondary-button" onClick={()=>setDeleting(null)}>Keep student</button><button className="danger-button" onClick={()=>{if(deleting){setDeleted(prev=>[...prev,deleting.id]);setNotice(`${deleting.name} was removed from your students.`);setDeleting(null);}}}>Remove student</button></div></DialogContent></Dialog>
+    <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="hub-dialog"><DialogHeader><span className="student-avatar avatar-mint">{initials(detail?.name ?? '')}</span><DialogTitle>{detail?.name}</DialogTitle><DialogDescription>{detail?.source==='api'?'Student information from JSONPlaceholder.':'Added to your community this session.'}</DialogDescription></DialogHeader><div className="profile-details"><p><Mail size={18}/><span><small>Email address</small>{detail?.email}</span></p><p><MapPin size={18}/><span><small>City</small>{detail?.city||'Not provided'}</span></p><p><Phone size={18}/><span><small>Phone</small>{detail?.phone||'Not provided'}</span></p><p><Building2 size={18}/><span><small>Organization</small>{detail?.company||'Not provided'}</span></p></div></DialogContent></Dialog>
+    <Dialog open={helpOpen} onOpenChange={setHelpOpen}><DialogContent className="hub-dialog"><DialogHeader><DialogTitle>A little help from Student Hub</DialogTitle><DialogDescription>Your directory, made simple.</DialogDescription></DialogHeader><div className="help-content"><p><strong>Find your people.</strong> Search by name, email, username, or city. Switch between grid and list views, or sort by name.</p><p><strong>Grow your community.</strong> Add a student with their name and email. Open any profile to see more details.</p><p><strong>A demonstration workspace.</strong> Student data comes from JSONPlaceholder. Additions and removals are session-only and reset when you reload. No changes are sent to the API.</p></div></DialogContent></Dialog>
+  </div></div>;
+}
