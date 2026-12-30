@@ -63,3 +63,4 @@
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
 
 .card-footer>div { display:flex; align-items:center; gap:12px; }
+.role-badge { display:inline-block; width:max-content; margin-top:4px; padding:2px 6px; border-radius:999px; background:var(--accent); color:var(--primary); font-size:8px; font-weight:600; text-transform:capitalize; }

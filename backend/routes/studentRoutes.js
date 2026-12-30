@@ -7,11 +7,12 @@ const {
   updateStudent,
   deleteStudent,
 } = require("../controllers/studentController");
+const { requireAuth, requireRole } = require("../middleware/requireAuth");
 
-router.get("/", getStudents);
-router.get("/:id", getStudentById);
-router.post("/", createStudent);
-router.put("/:id", updateStudent);
-router.delete("/:id", deleteStudent);
+router.get("/", requireAuth, requireRole("admin", "student"), getStudents);
+router.get("/:id", requireAuth, requireRole("admin", "student"), getStudentById);
+router.post("/", requireAuth, requireRole("admin"), createStudent);
+router.put("/:id", requireAuth, requireRole("admin"), updateStudent);
+router.delete("/:id", requireAuth, requireRole("admin"), deleteStudent);
 
 module.exports = router;

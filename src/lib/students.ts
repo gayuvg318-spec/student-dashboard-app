@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { queryOptions } from '@tanstack/react-query';
-
-const studentsEndpoint = 'http://localhost:3000/api/students';
+import { apiRequest } from '@/lib/api';
 const studentFieldsSchema = z.object({
   name: z.string().trim().min(1, 'Please enter a student name.').max(100, 'Use 100 characters or fewer.'),
   email: z.string().trim().min(1, 'Please enter an email address.').email('Please enter a valid email address.').max(255),
@@ -38,32 +37,14 @@ export type Student = {
 export type NewStudent = z.infer<typeof newStudentSchema>;
 export type StudentInput = z.infer<typeof updateStudentSchema>;
 
-async function readApiResponse(response: Response): Promise<unknown> {
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new Error(response.ok
-      ? 'The server returned an invalid response.'
-      : 'The student request failed. Please try again.');
-  }
-
-  if (!response.ok) {
-    const message = z.object({ message: z.string() }).safeParse(body);
-    throw new Error(message.success ? message.data.message : 'The student request failed. Please try again.');
-  }
-
-  return body;
-}
-
 async function saveStudent(method: 'POST' | 'PUT', student: StudentInput, id?: number): Promise<Student> {
-  const response = await fetch(id === undefined ? studentsEndpoint : `${studentsEndpoint}/${id}`, {
+  const path = id === undefined ? '/students' : `/students/${id}`;
+  const body = await apiRequest(path, {
     method,
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(student),
     signal: AbortSignal.timeout(12000),
   });
-  const result = studentResponseSchema.safeParse(await readApiResponse(response));
+  const result = studentResponseSchema.safeParse(body);
   if (!result.success) throw new Error('The server returned an invalid student record.');
 
   return { ...result.data.student, source: method === 'POST' ? 'local' : 'api' };
@@ -71,8 +52,8 @@ async function saveStudent(method: 'POST' | 'PUT', student: StudentInput, id?: n
 
 export async function fetchStudents(): Promise<{ students: Student[]; error: string | null }> {
   try {
-    const response = await fetch(studentsEndpoint, { signal: AbortSignal.timeout(12000) });
-    const students = z.array(apiStudentSchema).max(500).parse(await readApiResponse(response));
+    const body = await apiRequest('/students', { signal: AbortSignal.timeout(12000) });
+    const students = z.array(apiStudentSchema).max(500).parse(body);
     return { students: students.map(student => ({ ...student, source: 'api' })), error: null };
   } catch {
     return { students: [], error: 'We couldn’t load your students. Please check your connection and try again.' };
@@ -88,11 +69,10 @@ export function updateStudent(id: number, student: StudentInput): Promise<Studen
 }
 
 export async function deleteStudent(id: number): Promise<void> {
-  const response = await fetch(`${studentsEndpoint}/${id}`, {
+  await apiRequest(`/students/${id}`, {
     method: 'DELETE',
     signal: AbortSignal.timeout(12000),
   });
-  await readApiResponse(response);
 }
 
 export const studentsQuery = queryOptions({ queryKey: ['students'], queryFn: fetchStudents, staleTime: 300000 });

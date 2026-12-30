@@ -60,33 +60,41 @@ describe('Student management', () => {
     const student = { id: 3, ...newStudent };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 'created', student }) }));
     await expect(createStudent(newStudent)).resolves.toEqual({ ...student, source: 'local' });
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/students', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newStudent),
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect(call).toBeDefined();
+    if (!call) throw new Error('Expected the API request to be made.');
+    const [url, options] = call;
+    expect(url).toBe('http://localhost:3000/api/students');
+    expect(options?.method).toBe('POST');
+    expect(new Headers(options?.headers).get('Content-Type')).toBe('application/json');
+    expect(new Headers(options?.headers).get('Authorization')).toBeNull();
+    expect(options?.body).toBe(JSON.stringify(newStudent));
   });
 
   it('updates a student using PUT and the selected id', async () => {
     const student = { id: 7, ...newStudent, year: 4 };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 'updated', student }) }));
     await expect(updateStudent(7, { ...newStudent, year: 4 })).resolves.toEqual({ ...student, source: 'api' });
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/students/7', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...newStudent, year: 4 }),
-      signal: expect.any(AbortSignal),
-    });
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect(call).toBeDefined();
+    if (!call) throw new Error('Expected the API request to be made.');
+    const [url, options] = call;
+    expect(url).toBe('http://localhost:3000/api/students/7');
+    expect(options?.method).toBe('PUT');
+    expect(new Headers(options?.headers).get('Content-Type')).toBe('application/json');
+    expect(options?.body).toBe(JSON.stringify({ ...newStudent, year: 4 }));
   });
 
   it('deletes the selected student by id', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 'deleted' }) }));
     await expect(deleteStudent(8)).resolves.toBeUndefined();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:3000/api/students/8', {
-      method: 'DELETE',
-      signal: expect.any(AbortSignal),
-    });
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect(call).toBeDefined();
+    if (!call) throw new Error('Expected the API request to be made.');
+    const [url, options] = call;
+    expect(url).toBe('http://localhost:3000/api/students/8');
+    expect(options?.method).toBe('DELETE');
   });
 
   it('surfaces backend errors from create, update, and delete requests', async () => {
