@@ -35,6 +35,7 @@ function RagPage() {
   const [question, setQuestion] = useState('');
   const [uploading, setUploading] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState<string | null>(null);
@@ -134,6 +135,20 @@ function RagPage() {
     }
   }
 
+  async function clearChat() {
+    setError('');
+    setClearing(true);
+    try {
+      await apiRequest('/rag/memory', { method: 'DELETE' });
+      setMessages([...initialMessages]);
+      setQuestion('');
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : 'The conversation could not be cleared.');
+    } finally {
+      setClearing(false);
+    }
+  }
+
   if (!auth.ready || !auth.session) {
     return <div className="loading-screen"><FileText size={36} /><p>Loading...</p></div>;
   }
@@ -149,8 +164,8 @@ function RagPage() {
         <main className="assistant-page">
           <div className="assistant-heading">
             <div><div className="eyebrow">ANSWERS GROUNDED IN YOUR FILES</div><h1>RAG Assistant</h1></div>
-            <button className="secondary-button" type="button" onClick={() => { setMessages([...initialMessages]); setQuestion(''); setError(''); }} disabled={asking}>
-              <Trash2 size={16} />Clear chat
+            <button className="secondary-button" type="button" onClick={() => void clearChat()} disabled={asking || clearing}>
+              <Trash2 size={16} />{clearing ? 'Clearing…' : 'Clear chat'}
             </button>
           </div>
           <p className="assistant-disclaimer">Upload a document, then ask questions from it. Powered by LangChain, Hugging Face and Groq.</p>

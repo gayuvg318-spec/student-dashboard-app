@@ -1,59 +1,43 @@
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "openai/gpt-oss-20b";
+const { ChatGroq } = require("@langchain/groq");
 
-async function createCompletion(messages) {
+function createChatModel() {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     throw Object.assign(new Error("The AI service is not configured."), { statusCode: 503 });
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  return new ChatGroq({
+    model: "openai/gpt-oss-20b",
+    temperature: 0.3,
+    reasoningEffort: "low",
+    apiKey,
+    timeout: 30000,
+  });
+}
 
+async function createCompletion(messages) {
   try {
-    const response = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        messages,
-        temperature: 0.3,
-        reasoning_effort: "low",
-      }),
-      signal: controller.signal,
-    });
-
-    const body = await response.json().catch(() => null);
-    if (!response.ok) {
-      const groqMessage = body?.error?.message ?? body?.message;
-      const message = typeof groqMessage === "string" && groqMessage.trim()
-        ? groqMessage
-        : `Groq API request failed with status ${response.status}.`;
-      throw Object.assign(new Error(message), {
-        statusCode: response.status === 429 ? 503 : 502,
-      });
-    }
-
-    const choice = body?.choices?.[0];
-    const content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
-    const reasoning = typeof choice?.message?.reasoning === "string" ? choice.message.reasoning.trim() : "";
-    const reply = content || reasoning || "";
+    const response = await createChatModel().invoke(messages);
+    const reply = typeof response.content === "string"
+      ? response.content.trim()
+      : Array.isArray(response.content)
+        ? response.content.map(part => typeof part === "string" ? part : part?.text || "").join("").trim()
+        : "";
     if (!reply) {
       throw Object.assign(new Error("The AI service returned an empty response."), { statusCode: 502 });
     }
     return reply;
   } catch (error) {
     if (error.statusCode) throw error;
-    if (error.name === "AbortError") {
+    if (error.status === 429) {
+      throw Object.assign(new Error("The AI service is busy. Please try again shortly."), { statusCode: 503 });
+    }
+    if (error.name === "AbortError" || error.code === "ETIMEDOUT") {
       throw Object.assign(new Error("The AI service timed out."), { statusCode: 504 });
     }
+    console.error("Groq request failed:", error);
     throw Object.assign(new Error("The AI service is temporarily unavailable."), { statusCode: 502 });
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
-module.exports = { createCompletion };
+module.exports = { createChatModel, createCompletion };

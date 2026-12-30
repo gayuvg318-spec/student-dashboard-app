@@ -26,6 +26,7 @@ function ChatPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,7 +51,6 @@ function ChatPage() {
         method: 'POST',
         body: JSON.stringify({
           message: content,
-          history: messages.map(({ role, content: itemContent }) => ({ role, content: itemContent })),
         }),
       });
       const result = replySchema.safeParse(response);
@@ -60,6 +60,20 @@ function ChatPage() {
       setError(requestError instanceof Error ? requestError.message : 'Unable to get a response. Please try again.');
     } finally {
       setSending(false);
+    }
+  }
+
+  async function clearChat() {
+    setError('');
+    setClearing(true);
+    try {
+      await apiRequest('/chat/memory', { method: 'DELETE' });
+      setMessages([...initialMessages]);
+      setMessage('');
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : 'The conversation could not be cleared.');
+    } finally {
+      setClearing(false);
     }
   }
 
@@ -78,8 +92,8 @@ function ChatPage() {
         <main className="assistant-page">
           <div className="assistant-heading">
             <div><div className="eyebrow">ASK, EXPLORE, LEARN</div><h1>AI Assistant</h1></div>
-            <button className="secondary-button" type="button" onClick={() => { setMessages([...initialMessages]); setMessage(''); setError(''); }} disabled={sending}>
-              <Trash2 size={16} />Clear chat
+            <button className="secondary-button" type="button" onClick={() => void clearChat()} disabled={sending || clearing}>
+              <Trash2 size={16} />{clearing ? 'Clearing…' : 'Clear chat'}
             </button>
           </div>
           <p className="assistant-disclaimer">Powered by Groq. Answers can be wrong, so check important facts.</p>

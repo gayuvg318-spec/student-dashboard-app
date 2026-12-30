@@ -2,12 +2,14 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDownAZ, ArrowRight, BookOpen, Check, ChevronRight, GraduationCap, Grid2X2, List, Mail, Plus, Search, Trash2, Users, UserPlus, X, RefreshCw, Globe, Building2, Pencil } from 'lucide-react';
+import { ArrowDownAZ, ArrowRight, BookOpen, CalendarDays, Check, ChevronRight, ClipboardCheck, GraduationCap, Grid2X2, List, Mail, Plus, Search, StickyNote, Trash2, Users, UserPlus, X, RefreshCw, Globe, Building2, Pencil } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { studentsQuery, filterStudents, newStudentSchema, updateStudentSchema, createStudent, updateStudent, deleteStudent, initials, type Student } from '@/lib/students';
 import { useAuth } from '@/contexts/use-auth';
 import { AppNavbar } from '@/components/app-navbar';
+import { DashboardModules } from '@/components/dashboard-modules';
+import type { DashboardSection } from '@/lib/dashboard-data';
 
 export const Route = createFileRoute('/')({
   validateSearch: z.object({ q: z.string().optional(), view: z.string().optional(), source: z.string().optional(), sort: z.string().optional() }),
@@ -43,6 +45,7 @@ function Dashboard() {
   });
   const queryClient = useQueryClient();
   const search = Route.useSearch();
+  const [section, setSection] = useState<DashboardSection>('students');
   const [addedIds, setAddedIds] = useState<number[]>([]);
   const [addOpen, setAddOpen] = useState(false); const [helpOpen, setHelpOpen] = useState(false);
   const [deleting, setDeleting] = useState<Student | null>(null); const [detail, setDetail] = useState<Student | null>(null); const [editing, setEditing] = useState<Student | null>(null);
@@ -57,6 +60,12 @@ function Dashboard() {
   const students = (data?.students ?? []).map(student => addedIds.includes(student.id) ? { ...student, source: 'local' as const } : student);
   const view = search.view === 'list' ? 'list' : 'grid'; const source = search.source === 'local' ? 'local' : 'all'; const sort = search.sort === 'za' ? 'za' : 'az'; const q = (search.q ?? '').slice(0,200);
   const visible = filterStudents(students, q, source, sort);
+  const sectionTitles: Record<DashboardSection, string> = {
+    students: 'Students',
+    timetable: 'Timetable',
+    notes: 'Saved notes',
+    attendance: 'Attendance tracker',
+  };
   function update(fields: { q?: string; view?: string; source?: string; sort?: string }) { void navigate({ to: '.', search: prev => ({ ...prev, ...fields }), replace: true, resetScroll: false }); }
   function openAddForm() {
     setEditing(null); setName(''); setEmail(''); setDepartment(''); setYear('1');
@@ -127,16 +136,22 @@ function Dashboard() {
   }
   const isAdmin = auth.session.user.role === 'admin';
   return <div className="app-shell" id="top"><AppNavbar active="dashboard" count={students.length} onHelp={() => setHelpOpen(true)}/><div className="main-shell">
-    <header className="topbar"><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14}/><strong>Students</strong></div><div className="topbar-right"><span className="live-label"><span/>Student workspace</span><span className="topbar-divider"/><span className="top-avatar">SH</span></div></header>
+    <header className="topbar"><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14}/><strong>{sectionTitles[section]}</strong></div><div className="topbar-right"><span className="live-label"><span/>Student workspace</span><span className="topbar-divider"/><span className="top-avatar">SH</span></div></header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY, CONNECTED</div><h1>Students<span className="heading-dot">.</span></h1><p>A little organization. A lot of potential.</p></div>{isAdmin && <button className="primary-button" onClick={openAddForm} data-testid="add-student-ready"><Plus size={18}/>Add student</button>}</div>
+      <div className="page-heading"><div><div className="eyebrow">YOUR COMMUNITY, CONNECTED</div><h1>{sectionTitles[section]}<span className="heading-dot">.</span></h1><p>A little organization. A lot of potential.</p></div>{isAdmin && section === 'students' && <button className="primary-button" onClick={openAddForm} data-testid="add-student-ready"><Plus size={18}/>Add student</button>}</div>
       <section className="welcome-banner" aria-label="Welcome"><div className="welcome-copy"><span className="welcome-label"><span/>A PLACE FOR EVERY STUDENT</span><h2>Great things start<br/>with great people.</h2><p>Keep your student community close.<br/>Find, connect, and help them thrive — all in one place.</p></div><div className="banner-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span className="art-spark spark-one">✧</span><span className="art-spark spark-two">✧</span><div className="art-card art-card-back"><div className="art-person"><Users size={27}/></div><span/><span/></div><div className="art-card art-card-front"><span className="art-cap"><GraduationCap size={57} strokeWidth={1.4}/></span><div className="art-card-line"/><div className="art-card-line short"/><span className="art-check"><Check size={17}/></span></div><div className="art-caption"><span/>Growing, together.</div></div></section>
       <section className="stats-grid" aria-label="Student statistics">
         <div className="stat-card"><span className="stat-icon mint"><Users size={21}/></span><div><span>Total students</span><strong>{students.length}<small>In your community</small></strong></div></div>
         <div className="stat-card"><span className="stat-icon lavender"><Globe size={21}/></span><div><span>API students</span><strong>{students.filter(s=>s.source==='api').length}<small>From your student API</small></strong></div><span className="stat-tag">Connected</span></div>
         <div className="stat-card"><span className="stat-icon peach"><UserPlus size={21}/></span><div><span>Added this session</span><strong>{students.filter(s=>s.source==='local').length}<small>New faces, new potential</small></strong></div></div>
       </section>
-      <section className="directory" id="directory"><div className="directory-heading"><div><h2>Student directory <span>{students.length}</span></h2><p>All your students. One thoughtfully organized space.</p></div><span className="directory-note"><span/>Your community at a glance</span></div>
+      <nav className="dashboard-tabs" aria-label="Dashboard sections">
+        <button type="button" aria-current={section === 'students' ? 'page' : undefined} className={section === 'students' ? 'selected' : ''} onClick={() => setSection('students')}><Users size={16}/>Students directory</button>
+        <button type="button" aria-current={section === 'timetable' ? 'page' : undefined} className={section === 'timetable' ? 'selected' : ''} onClick={() => setSection('timetable')}><CalendarDays size={16}/>Timetable</button>
+        <button type="button" aria-current={section === 'notes' ? 'page' : undefined} className={section === 'notes' ? 'selected' : ''} onClick={() => setSection('notes')}><StickyNote size={16}/>Saved notes</button>
+        <button type="button" aria-current={section === 'attendance' ? 'page' : undefined} className={section === 'attendance' ? 'selected' : ''} onClick={() => setSection('attendance')}><ClipboardCheck size={16}/>Attendance</button>
+      </nav>
+      {section === 'students' ? <section className="directory" id="directory"><div className="directory-heading"><div><h2>Student directory <span>{students.length}</span></h2><p>All your students. One thoughtfully organized space.</p></div><span className="directory-note"><span/>Your community at a glance</span></div>
         <div className="directory-tabs"><button className={source==='all'?'selected':''} onClick={()=>update({source:'all'})}>All students <span>{students.length}</span></button><button className={source==='local'?'selected':''} onClick={()=>update({source:'local'})}>Added this session <span>{students.filter(s=>s.source==='local').length}</span></button></div>
         <div className="toolbar"><div className="search-field"><Search size={18}/><input aria-label="Search students" placeholder="Search by name, email, or department..." value={q} maxLength={200} onChange={e=>update({q:e.target.value})}/>{q && <button aria-label="Clear search" onClick={()=>update({q:''})}><X size={15}/></button>}<span className="search-hint">Search</span></div><div className="toolbar-right"><div className="sort-control"><ArrowDownAZ size={17}/><Select value={sort} onValueChange={v=>update({sort:v})}><SelectTrigger aria-label="Sort students"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="az">Name: A–Z</SelectItem><SelectItem value="za">Name: Z–A</SelectItem></SelectContent></Select></div><div className="view-toggle" aria-label="Directory layout"><button aria-label="Grid view" aria-pressed={view==='grid'} className={view==='grid'?'selected':''} onClick={()=>update({view:'grid'})}><Grid2X2 size={17}/></button><button aria-label="List view" aria-pressed={view==='list'} className={view==='list'?'selected':''} onClick={()=>update({view:'list'})}><List size={19}/></button></div></div></div>
         {notice && <div role="status" className="notice"><Check size={16}/>{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></button></div>}
@@ -144,7 +159,7 @@ function Dashboard() {
         <div className="results-summary"><span>Showing <strong>{visible.length}</strong> of <strong>{students.length}</strong> students</span><span><span className="tiny-dot"/>A community full of potential</span></div>
         {visible.length ? <div className={`student-grid ${view==='list'?'student-list':''}`} data-testid="student-directory">{visible.map(student=><StudentCard key={student.id} student={student} list={view==='list'} {...(isAdmin ? { onDelete: (target: Student) => {setDeleteError('');setDeleting(target);}, onEdit: openEditForm } : {})} onDetails={setDetail}/>)}</div> : !data.error && <div className="empty-state"><Search size={32}/><h3>{q ? 'No students found' : 'Your next great connection starts here'}</h3><p>{q ? 'Try a different name, email, or department.' : 'There are no students to display yet.'}</p>{q ? <button className="secondary-button" onClick={()=>update({q:''})}>Clear search</button> : isAdmin && <button className="secondary-button" onClick={openAddForm}>Add your first student</button>}</div>}
         <div className="directory-bottom"><span>People, not just profiles.</span><span><BookOpen size={14}/>Every student has a story.</span></div>
-      </section><Footer/>
+      </section> : <DashboardModules section={section} isAdmin={isAdmin}/>}<Footer/>
     </main>
     {isAdmin && <Dialog open={addOpen} onOpenChange={open=>{if(!isSaving){setAddOpen(open);if(open)setFormError('');}}}>
       <DialogContent className="hub-dialog">

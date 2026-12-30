@@ -19,6 +19,9 @@ if (Buffer.byteLength(process.env.JWT_SECRET) < 32) {
 
 const authRoutes = require("./routes/authRoutes");
 const studentRoutes = require("./routes/studentRoutes");
+const timetableRoutes = require("./routes/timetableRoutes");
+const notesRoutes = require("./routes/notesRoutes");
+const attendanceRoutes = require("./routes/attendanceRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 const ragRoutes = require("./routes/ragRoutes");
 const { initializeAuthStore } = require("./services/authStore");
@@ -35,6 +38,9 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/students", studentRoutes);
+app.use("/api/timetables", timetableRoutes);
+app.use("/api/notes", notesRoutes);
+app.use("/api/attendance", attendanceRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/rag", ragRoutes);
 
