@@ -31,3 +31,11 @@ dist-ssr
 *.sln
 *.sw?
 .env
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+build/
+.vercel/
+.DS_Store
